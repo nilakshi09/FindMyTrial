@@ -28,8 +28,15 @@ export async function POST(request: NextRequest) {
   });
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
   
-  const saved = await prisma.userSavedTrial.create({
-    data: { userId: user.id, nctId, trialData, savedAt: new Date() }
+  if (!nctId || !trialData) {
+    return NextResponse.json({ error: 'nctId and trialData are required' }, { status: 400 });
+  }
+
+  // upsert: saving the same trial twice must not fail on the unique constraint
+  const saved = await prisma.userSavedTrial.upsert({
+    where: { userId_nctId: { userId: user.id, nctId } },
+    create: { userId: user.id, nctId, trialData, savedAt: new Date() },
+    update: {},
   });
   return NextResponse.json(saved, { status: 201 });
 }

@@ -10,7 +10,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
 export default function SavedTrialsPage() {
-  const { savedTrials, remove } = useSavedTrials();
+  const { savedTrials, remove, isLoaded } = useSavedTrials();
   const { toast } = useToast();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isSharing, setIsSharing] = useState(false);
@@ -64,8 +64,16 @@ export default function SavedTrialsPage() {
           )}
         </div>
 
+        {/* Loading state */}
+        {!isLoaded && sorted.length === 0 && (
+          <div className="text-center py-20 text-slate-500 text-sm" role="status">
+            <div className="inline-block h-8 w-8 mb-4 rounded-full border-2 border-amber border-t-transparent animate-spin" />
+            <p>Loading your saved trials…</p>
+          </div>
+        )}
+
         {/* Empty state */}
-        {sorted.length === 0 && (
+        {isLoaded && sorted.length === 0 && (
           <div className="text-center py-20">
             <div className="text-4xl mb-4">🔖</div>
             <h2 className="text-navy font-semibold text-lg mb-2">
