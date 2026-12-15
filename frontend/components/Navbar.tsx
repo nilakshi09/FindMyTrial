@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { Menu, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
-import { useSavedTrials } from '@/hooks/use-saved-trials';
+import { useSavedTrials, clearSavedTrialsCache } from '@/hooks/use-saved-trials';
 import { useSession, signIn, signOut } from 'next-auth/react';
 
 const navLinks = [
@@ -94,7 +94,7 @@ export default function Navbar() {
                 {session.user?.email}
               </span>
               <button
-                onClick={() => signOut()}
+                onClick={() => { clearSavedTrialsCache(); signOut(); }}
                 className="relative overflow-hidden bg-ivory border border-warm-gray text-navy text-[13px] font-semibold px-6 py-2.5 rounded-full hover:bg-warm-gray hover:border-amber/40 hover:scale-[1.03] active:scale-[0.98] transition-all duration-300 ease-out tracking-wide focus-ring-amber"
               >
                 Sign Out
@@ -212,6 +212,7 @@ export default function Navbar() {
                   <motion.button
                     onClick={() => {
                       setMobileOpen(false);
+                      clearSavedTrialsCache();
                       signOut();
                     }}
                     initial={{ opacity: 0, y: 8 }}

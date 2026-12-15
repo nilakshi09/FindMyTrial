@@ -32,16 +32,6 @@ export default function TrialCard({ trial }: { trial: TrialData }) {
   const [isSharing, setIsSharing] = useState(false);
   const shareMenuRef = useRef<HTMLDivElement>(null);
 
-  const [showEmailModal, setShowEmailModal] = useState(false);
-  const [doctorEmail, setDoctorEmail] = useState('');
-  const [patientNote, setPatientNote] = useState('');
-  const [isSendingEmail, setIsSendingEmail] = useState(false);
-
-  const emailModalRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showEmailModal) emailModalRef.current?.focus();
-  }, [showEmailModal]);
-
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (shareMenuRef.current && 
@@ -55,42 +45,44 @@ export default function TrialCard({ trial }: { trial: TrialData }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showShareMenu]);
 
-  async function sendEmail() {
-    if (!doctorEmail || !doctorEmail.includes('@')) return;
-    setIsSendingEmail(true);
-    try {
-      // First create a share link
-      const shareResult = await createShareLink({ trials: [trial] });
-      
-      const res = await fetch('/api/email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          doctorEmail,
-          patientNote,
-          trials: [trial],
-          shareUrl: shareResult?.shareUrl,
-        }),
-      });
-      
-      if (res.ok) {
-        toast({ 
-          title: 'Email sent!', 
-          description: `Summary sent to ${doctorEmail}` 
-        });
-        setShowEmailModal(false);
-        setDoctorEmail('');
-        setPatientNote('');
-      } else {
-        toast({ 
-          title: 'Could not send email', 
-          description: 'Please try again.',
-          variant: 'destructive' 
-        });
-      }
-    } finally {
-      setIsSendingEmail(false);
-    }
+  // Opens a Gmail compose window in a new tab with the draft already filled
+  // in; the user adds the doctor's address and sends it themselves.
+  // Runs synchronously (no server call first) so it opens instantly and the
+  // browser doesn't treat the new tab as a blocked popup.
+  function handleEmailDoctor() {
+    setShowShareMenu(false);
+
+    const summary = trial.summary.length > 500
+      ? trial.summary.slice(0, 500).trimEnd() + '…'
+      : trial.summary;
+
+    const lines = [
+      'Hi Doctor,',
+      '',
+      'I found this clinical trial that may be relevant for my condition. Could we discuss whether it might be a good fit for me?',
+      '',
+      trial.title,
+      `Trial ID: ${trial.nctId}`,
+      trial.phase && `Phase: ${trial.phase}`,
+      trial.status && `Status: ${trial.status}`,
+      trial.location && `Location: ${trial.location}`,
+      trial.ages && `Eligibility: ${trial.ages}`,
+      '',
+      summary,
+      '',
+      `Full details: https://clinicaltrials.gov/study/${trial.nctId}`,
+      '',
+      'Thank you',
+    ].filter((line): line is string => typeof line === 'string');
+
+    const subject = `Clinical trial to discuss: ${trial.title}`;
+    const gmailUrl =
+      'https://mail.google.com/mail/?view=cm&fs=1' +
+      `&su=${encodeURIComponent(subject)}` +
+      `&body=${encodeURIComponent(lines.join('\n'))}`;
+
+    trackEvent('Email to Doctor');
+    window.open(gmailUrl, '_blank', 'noopener,noreferrer');
   }
 
   async function handleCopyLink() {
@@ -262,68 +254,6 @@ export default function TrialCard({ trial }: { trial: TrialData }) {
               <span>Share</span>
             </button>
 
-            {/* Email Modal */}
-            {showEmailModal && (
-              <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
-                   onClick={() => setShowEmailModal(false)}>
-                <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm"
-                     onClick={e => e.stopPropagation()}
-                     ref={emailModalRef}
-                     tabIndex={-1}>
-                  
-                  <h3 className="text-navy font-semibold mb-4">
-                    Email to Doctor
-                  </h3>
-                  
-                  <div className="space-y-3 mb-4">
-                    <div>
-                      <label htmlFor="doctorEmail" className="text-xs text-slate-500 font-medium block mb-1">
-                        Doctor's email address *
-                      </label>
-                      <input
-                        id="doctorEmail"
-                        type="email"
-                        value={doctorEmail}
-                        onChange={e => setDoctorEmail(e.target.value)}
-                        placeholder="doctor@hospital.com"
-                        className="w-full border border-warm-gray rounded-lg px-3 py-2 text-sm text-navy placeholder:text-slate-500 placeholder:opacity-50 focus:outline-none focus:border-amber bg-transparent"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="patientNote" className="text-xs text-slate-500 font-medium block mb-1">
-                        Your note (optional)
-                      </label>
-                      <textarea
-                        id="patientNote"
-                        value={patientNote}
-                        onChange={e => setPatientNote(e.target.value)}
-                        placeholder="Hi Dr. Smith, I found this trial for my condition. Could we discuss it?"
-                        rows={3}
-                        className="w-full border border-warm-gray rounded-lg px-3 py-2 text-sm text-navy placeholder:text-slate-500 placeholder:opacity-50 focus:outline-none focus:border-amber resize-none bg-transparent"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={sendEmail}
-                      disabled={!doctorEmail.includes('@') || isSendingEmail}
-                      className="flex-1 bg-amber text-white rounded-lg py-2 text-sm font-medium hover:bg-amber/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {isSendingEmail ? 'Sending...' : 'Send Email'}
-                    </button>
-                    <button
-                      onClick={() => setShowEmailModal(false)}
-                      className="px-4 py-2 border border-warm-gray rounded-lg text-sm text-slate-500 hover:border-navy hover:text-navy transition-colors"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-
-                </div>
-              </div>
-            )}
-
             {/* Share popover */}
             {showShareMenu && (
               <div className="absolute bottom-full mb-2 right-0 bg-white border border-warm-gray rounded-xl shadow-lg z-50 w-48 overflow-hidden">
@@ -360,7 +290,8 @@ export default function TrialCard({ trial }: { trial: TrialData }) {
 
                 {/* Email to Doctor */}
                 <button
-                  onClick={() => { setShowShareMenu(false); setShowEmailModal(true); }}
+                  onClick={handleEmailDoctor}
+                  disabled={isSharing}
                   className="w-full text-left px-4 py-3 text-sm text-navy hover:bg-ivory transition-colors flex items-center gap-2"
                 >
                   ✉ Email to Doctor

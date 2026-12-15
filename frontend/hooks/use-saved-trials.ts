@@ -5,6 +5,9 @@ import { useSession } from 'next-auth/react';
 import type { TrialData } from '@/components/TrialCard';
 
 const STORAGE_KEY = 'findmytrial_saved';
+// Last signed-in user's saved list, so the Saved page can show it instantly
+// on a fresh page load while the session and server request are in flight.
+const USER_CACHE_KEY = 'findmytrial_saved_user';
 const MAX_SAVED = 50;
 
 export interface SavedTrial {
@@ -22,6 +25,29 @@ function readFromStorage(): SavedTrial[] {
   } catch {
     return [];
   }
+}
+
+function readUserCache(): { email: string; trials: SavedTrial[] } | null {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.email && Array.isArray(parsed.trials) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeUserCache(email: string, trials: SavedTrial[]) {
+  try {
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify({ email, trials }));
+  } catch {}
+}
+
+/** Call on sign-out so the next person on this browser never sees the list. */
+export function clearSavedTrialsCache() {
+  try {
+    localStorage.removeItem(USER_CACHE_KEY);
+  } catch {}
 }
 
 function writeToStorage(trials: SavedTrial[]): void {
@@ -43,9 +69,11 @@ interface StoreState {
   /** 'local' for signed-out users, the user's email when signed in, null before init. */
   owner: string | null;
   loaded: boolean;
+  /** True once the list has been confirmed by the server during this page load. */
+  fresh: boolean;
 }
 
-const EMPTY: StoreState = { trials: [], owner: null, loaded: false };
+const EMPTY: StoreState = { trials: [], owner: null, loaded: false, fresh: false };
 let state: StoreState = EMPTY;
 const listeners = new Set<() => void>();
 
@@ -57,7 +85,20 @@ let loadingFor: string | null = null;
 
 function setState(next: StoreState) {
   state = next;
+  if (next.owner && next.owner !== 'local' && next.loaded) {
+    writeUserCache(next.owner, next.trials);
+  }
   listeners.forEach(l => l());
+}
+
+// Show the cached list straight away; the server copy replaces it when it arrives.
+function primeFromCache() {
+  if (state.owner !== null) return;
+  const cached = readUserCache();
+  if (cached) {
+    state = { trials: cached.trials, owner: cached.email, loaded: true, fresh: false };
+    listeners.forEach(l => l());
+  }
 }
 
 function subscribe(listener: () => void) {
@@ -74,13 +115,17 @@ function applyPending(trials: SavedTrial[]): SavedTrial[] {
 }
 
 function loadLocal() {
-  setState({ trials: readFromStorage(), owner: 'local', loaded: true });
+  clearSavedTrialsCache();
+  setState({ trials: readFromStorage(), owner: 'local', loaded: true, fresh: true });
 }
 
 async function loadServer(email: string, force = false) {
-  if (!force && (loadingFor === email || (state.owner === email && state.loaded))) return;
+  if (!force && (loadingFor === email || (state.owner === email && state.fresh))) return;
   loadingFor = email;
-  if (state.owner !== email) setState({ trials: [], owner: email, loaded: false });
+  if (state.owner !== email) {
+    state = { trials: [], owner: email, loaded: false, fresh: false };
+    listeners.forEach(l => l());
+  }
   try {
     const res = await fetch('/api/user/saved', { cache: 'no-store' });
     const data = await res.json();
@@ -92,7 +137,7 @@ async function loadServer(email: string, force = false) {
       savedAt: typeof d.savedAt === 'string' ? d.savedAt : new Date(d.savedAt).toISOString(),
       notes: d.notes ?? '',
     }));
-    setState({ trials: applyPending(trials), owner: email, loaded: true });
+    setState({ trials: applyPending(trials), owner: email, loaded: true, fresh: true });
   } catch (err) {
     console.warn('[FindMyTrial] Could not load saved trials', err);
     if (state.owner === email) setState({ ...state, loaded: true });
@@ -109,6 +154,7 @@ export function useSavedTrials() {
   // Load once per user (keyed on email, not the session object, which changes
   // identity whenever next-auth refetches the session).
   useEffect(() => {
+    primeFromCache();
     if (status === 'loading') return;
     if (email) loadServer(email);
     else if (state.owner !== 'local') loadLocal();
@@ -134,7 +180,7 @@ export function useSavedTrials() {
 
     if (!email) {
       writeToStorage(updated);
-      setState({ trials: updated, owner: 'local', loaded: true });
+      setState({ trials: updated, owner: 'local', loaded: true, fresh: true });
       return true;
     }
 
@@ -167,7 +213,7 @@ export function useSavedTrials() {
     if (!email) {
       const updated = readFromStorage().filter(s => s.nctId !== nctId);
       writeToStorage(updated);
-      setState({ trials: updated, owner: 'local', loaded: true });
+      setState({ trials: updated, owner: 'local', loaded: true, fresh: true });
       return;
     }
 
@@ -189,13 +235,18 @@ export function useSavedTrials() {
       .finally(() => pendingRemoves.delete(nctId));
   }, [email]);
 
+  // While the session is still loading, trust the cached list. Once it has
+  // loaded, only show a list that belongs to the current user.
+  const ownerMatches = status === 'loading'
+    ? current.owner !== null
+    : current.owner === (email ?? 'local');
+  const isLoaded = current.loaded && ownerMatches;
+  const savedTrials = ownerMatches ? current.trials : [];
+
   const isSaved = useCallback(
-    (nctId: string) => current.trials.some(s => s.nctId === nctId),
-    [current]
+    (nctId: string) => savedTrials.some(s => s.nctId === nctId),
+    [savedTrials]
   );
 
-  const isLoaded = status !== 'loading' && current.loaded &&
-    current.owner === (email ?? 'local');
-
-  return { savedTrials: current.trials, save, remove, isSaved, isLoaded };
+  return { savedTrials, save, remove, isSaved, isLoaded };
 }
