@@ -1,6 +1,7 @@
 import NextAuth from 'next-auth';
 import EmailProvider from 'next-auth/providers/email';
 import CredentialsProvider from 'next-auth/providers/credentials';
+import GoogleProvider from 'next-auth/providers/google';
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
@@ -59,6 +60,14 @@ export const authOptions = {
 
         return { id: user.id, email: user.email, name: user.name };
       },
+    }),
+    GoogleProvider({
+      clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+      // Google verifies email ownership, so a Google login for an email that
+      // already has a password account signs into that same account instead
+      // of failing with OAuthAccountNotLinked.
+      allowDangerousEmailAccountLinking: true,
     }),
   ],
   pages: {
